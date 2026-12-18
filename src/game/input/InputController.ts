@@ -9,6 +9,7 @@ export class InputController {
   private moveVec: Vec = { x: 0, y: 0 };
   private aimVec: Vec = { x: 0, y: -1 };
   private queued: AbilityKey | null = null;
+  private queuedAim: Vec | null = null;
   private keys = new Set<string>();
 
   setMove(v: Vec) {
@@ -18,11 +19,22 @@ export class InputController {
     const n = norm(v);
     if (n.x || n.y) this.aimVec = n;
   }
-  queue(key: AbilityKey) {
+  queue(key: AbilityKey, aim?: Vec) {
     this.queued = key;
+    this.queuedAim = aim ? norm(aim) : { ...this.aimVec };
   }
   get aim() {
     return this.aimVec;
+  }
+  get movement() {
+    const kb = this.keyboardMove();
+    return kb.x || kb.y ? norm(kb) : this.moveVec;
+  }
+  reset() {
+    this.keys.clear();
+    this.moveVec = { x: 0, y: 0 };
+    this.queued = null;
+    this.queuedAim = null;
   }
 
   keyDown(code: string) {
@@ -52,8 +64,9 @@ export class InputController {
   consume(): InputCommand {
     const kb = this.keyboardMove();
     const move = kb.x || kb.y ? norm(kb) : this.moveVec;
-    const cmd: InputCommand = { move, aim: this.aimVec, cast: this.queued };
+    const cmd: InputCommand = { move, aim: this.queuedAim ?? this.aimVec, cast: this.queued };
     this.queued = null;
+    this.queuedAim = null;
     return cmd;
   }
 }

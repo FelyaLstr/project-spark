@@ -3,6 +3,7 @@ import { GameEngine } from "@/game/combat/GameEngine";
 import { render } from "@/game/rendering/renderer";
 import { InputController } from "@/game/input/InputController";
 import { GAME_CONFIG } from "@/game/config/gameConfig";
+import { isInCancelZone, tapAim } from "@/game/input/mobileAim";
 import { clamp } from "@/game/core/math";
 import type { AbilityKey, Snapshot, UpgradeKind } from "@/game/core/types";
 import { Joystick } from "./Joystick";
@@ -51,7 +52,10 @@ export function ArenaScreen({ opponentName, onFinish, onQuit }: Props) {
   const [hud, setHud] = useState<Snapshot | null>(null);
   const [flash, setFlash] = useState<UpgradeKind | null>(null);
   const [fpsDisplay, setFpsDisplay] = useState(60);
-  const [isPortrait, setIsPortrait] = useState(() => (typeof window !== "undefined" ? window.innerHeight >= window.innerWidth : false));
+  const activeAbility = useRef<AbilityKey | null>(null);
+  const cancelRef = useRef<HTMLDivElement>(null);
+  const [aiming, setAiming] = useState(false);
+  const [cancelled, setCancelled] = useState(false);
   const finished = useRef(false);
 
 
@@ -73,14 +77,9 @@ export function ArenaScreen({ opponentName, onFinish, onQuit }: Props) {
       canvas.height = canvas.clientHeight * dpr;
     };
     resize();
-    const updateOrientation = () => {
-      setIsPortrait(window.innerHeight >= window.innerWidth);
-    };
 
-    resize();
-    updateOrientation();
     window.addEventListener("resize", resize);
-    window.addEventListener("resize", updateOrientation);
+
     const ro = new ResizeObserver(resize);
     ro.observe(canvas);
 
@@ -128,6 +127,7 @@ export function ArenaScreen({ opponentName, onFinish, onQuit }: Props) {
     };
     const ku = (e: KeyboardEvent) => input.keyUp(e.code);
     const mm = (e: MouseEvent) => {
+      if (activeAbility.current) return;
       const r = canvas.getBoundingClientRect();
       const viewW = r.width || 1;
       const viewH = r.height || 1;
@@ -140,6 +140,16 @@ export function ArenaScreen({ opponentName, onFinish, onQuit }: Props) {
       if (e.button === 0) input.queue("basic");
       if (e.button === 2) input.queue("q");
     };
+    const abortInput = () => {
+      input.reset();
+      activeAbility.current = null;
+      engine.aimPreview = { active: false, ability: null };
+      setAiming(false);
+      setCancelled(false);
+    };
+    const hide = () => { if (document.hidden) abortInput(); };
+    window.addEventListener("blur", abortInput);
+    document.addEventListener("visibilitychange", hide);
     const preventScroll = (e: TouchEvent) => e.preventDefault();
     window.addEventListener("keydown", kd);
     window.addEventListener("keyup", ku);
@@ -150,9 +160,11 @@ export function ArenaScreen({ opponentName, onFinish, onQuit }: Props) {
 
     return () => {
       cancelAnimationFrame(raf);
+      window.removeEventListener("blur", abortInput);
+      document.removeEventListener("visibilitychange", hide);
       ro.disconnect();
       window.removeEventListener("resize", resize);
-      window.removeEventListener("resize", updateOrientation);
+
       window.removeEventListener("keydown", kd);
       window.removeEventListener("keyup", ku);
       canvas.removeEventListener("mousemove", mm);
@@ -161,12 +173,36 @@ export function ArenaScreen({ opponentName, onFinish, onQuit }: Props) {
     };
   }, [engine, input, onFinish]);
 
-  const cast = (a: AbilityKey) => input.queue(a);
+  const cast = (a: AbilityKey) => input.queue(a, input.aim);
+  const autoAim = (a: AbilityKey) => {
+    input.setAim(tapAim(a, engine.player.pos, engine.enemy, engine.mobs, input.aim, input.movement));
+  };
   const aimStart = (a: AbilityKey) => {
-    engine.aimPreview = { active: true, ability: a };
+    if (activeAbility.current) return false;
+    activeAbility.current = a;
+    autoAim(a);
+    const directional = a !== "r";
+    engine.aimPreview = { active: directional, ability: directional ? a : null };
+    engine.aimDir = input.aim;
+    setAiming(directional);
+    setCancelled(false);
+    return true;
   };
   const aimEnd = () => {
+    activeAbility.current = null;
     engine.aimPreview = { active: false, ability: null };
+    setAiming(false);
+    setCancelled(false);
+  };
+  const cancelCheck = (point: { x: number; y: number }) => {
+    const cancel = isInCancelZone(point, cancelRef.current?.getBoundingClientRect() ?? null);
+    engine.aimPreview.active = !cancel && activeAbility.current !== null && activeAbility.current !== "r";
+    setCancelled(cancel);
+    return cancel;
+  };
+  const onAim = (v: { x: number; y: number }) => {
+    input.setAim(v);
+    engine.aimDir = input.aim;
   };
   const p = hud?.player;
   const ultReady = p ? p.ultCharge / C.abilities.r.chargeMax : 0;
@@ -302,105 +338,39 @@ export function ArenaScreen({ opponentName, onFinish, onQuit }: Props) {
       )}
 
 
-      {/* Bottom controls */}
-      <div className="absolute inset-x-0 bottom-0 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        {isPortrait ? (
-          <div className="flex items-end justify-between gap-3">
-            <Joystick
-              onChange={(v) => {
-                input.setMove(v);
-                input.setAim(v);
-              }}
-            />
-            <div className="flex items-end gap-3">
-              <div className="flex flex-col items-center gap-3">
-                <AbilityButton
-                  label="R"
-                  ability="r"
-                  cooldown={0}
-                  maxCooldown={0}
-                  charge={ultReady}
-                  onCast={cast}
-                  aimable={false}
-                />
-                <AbilityButton
-                  label="W"
-                  ability="w"
-                  cooldown={p?.cooldowns.w ?? 0}
-                  maxCooldown={C.abilities.w.cooldown}
-                  onCast={cast}
-                />
-              </div>
-              <div className="flex flex-col items-center gap-3">
-                <AbilityButton
-                  label="Q"
-                  ability="q"
-                  cooldown={p?.cooldowns.q ?? 0}
-                  maxCooldown={C.abilities.q.cooldown}
-                  onCast={cast}
-                />
-                <AbilityButton
-                  label="ATK"
-                  ability="basic"
-                  big
-                  cooldown={p?.cooldowns.basic ?? 0}
-                  maxCooldown={C.vanguard.attackCooldown}
-                  onCast={cast}
-                />
-              </div>
-            </div>
+      <div
+        ref={cancelRef}
+        role="status"
+        aria-label="Cancel ability"
+        className={`pointer-events-none absolute left-1/2 -translate-x-1/2 top-[max(6.5rem,env(safe-area-inset-top))] z-20 flex size-[88px] flex-col items-center justify-center rounded-full border-2 text-center text-[11px] font-black uppercase tracking-wider transition-opacity ${aiming ? "opacity-100" : "opacity-0"} ${cancelled ? "border-destructive bg-destructive/40 text-destructive" : "border-border bg-background/85 text-foreground"}`}
+      >
+        <span className="text-2xl">×</span>
+        {cancelled ? "Release to cancel" : "Cancel"}
+      </div>
+      {aiming && <div className="pointer-events-none absolute inset-x-0 bottom-56 text-center text-[11px] font-bold text-foreground">{cancelled ? "Release to cancel" : "Drag to aim · Release to cast"}</div>}
+
+      {/* Independent left movement stick and right ability arc, in both orientations. */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 px-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">
+        <div className="pointer-events-auto shrink-0 pb-1">
+          <Joystick onChange={(v) => {
+            input.setMove(v);
+            if (!activeAbility.current) input.setAim(v);
+          }} />
+        </div>
+        <div className="relative h-[204px] w-[180px] shrink-0 sm:h-[228px] sm:w-[216px]" aria-label="Combat controls">
+          <div className="pointer-events-auto absolute right-0 bottom-0">
+            <AbilityButton label="ATK" ability="basic" big cooldown={p?.cooldowns.basic ?? 0} maxCooldown={C.vanguard.attackCooldown} onAim={onAim} onAimStart={aimStart} onAimEnd={aimEnd} onTapAim={autoAim} onCancelCheck={cancelCheck} onCast={cast} />
           </div>
-        ) : (
-          <div className="flex items-end justify-between">
-            <Joystick onChange={(v) => input.setMove(v)} />
-            <div className="flex items-end gap-3">
-              <div className="flex flex-col items-center gap-3">
-                <AbilityButton
-                  label="R"
-                  ability="r"
-                  cooldown={0}
-                  maxCooldown={0}
-                  charge={ultReady}
-                  onCast={cast}
-                  aimable={false}
-                />
-                <AbilityButton
-                  label="W"
-                  ability="w"
-                  cooldown={p?.cooldowns.w ?? 0}
-                  maxCooldown={C.abilities.w.cooldown}
-                  onAim={(v) => input.setAim(v)}
-                  onAimStart={aimStart}
-                  onAimEnd={aimEnd}
-                  onCast={cast}
-                />
-              </div>
-              <div className="flex flex-col items-center gap-3">
-                <AbilityButton
-                  label="Q"
-                  ability="q"
-                  cooldown={p?.cooldowns.q ?? 0}
-                  maxCooldown={C.abilities.q.cooldown}
-                  onAim={(v) => input.setAim(v)}
-                  onAimStart={aimStart}
-                  onAimEnd={aimEnd}
-                  onCast={cast}
-                />
-                <AbilityButton
-                  label="ATK"
-                  ability="basic"
-                  big
-                  cooldown={p?.cooldowns.basic ?? 0}
-                  maxCooldown={C.vanguard.attackCooldown}
-                  onAim={(v) => input.setAim(v)}
-                  onAimStart={aimStart}
-                  onAimEnd={aimEnd}
-                  onCast={cast}
-                />
-              </div>
-            </div>
+          <div className="pointer-events-auto absolute right-0 bottom-[110px] sm:bottom-[126px]">
+            <AbilityButton label="Q" ability="q" cooldown={p?.cooldowns.q ?? 0} maxCooldown={C.abilities.q.cooldown} onAim={onAim} onAimStart={aimStart} onAimEnd={aimEnd} onTapAim={autoAim} onCancelCheck={cancelCheck} onCast={cast} />
           </div>
-        )}
+          <div className="pointer-events-auto absolute right-[110px] bottom-1 sm:right-[132px]">
+            <AbilityButton label="W" ability="w" cooldown={p?.cooldowns.w ?? 0} maxCooldown={C.abilities.w.cooldown} onAim={onAim} onAimStart={aimStart} onAimEnd={aimEnd} onTapAim={autoAim} onCancelCheck={cancelCheck} onCast={cast} />
+          </div>
+          <div className="pointer-events-auto absolute right-[94px] bottom-[108px] sm:right-[112px] sm:bottom-[124px]">
+            <AbilityButton label="R" ability="r" cooldown={0} maxCooldown={0} charge={ultReady} onAimStart={aimStart} onAimEnd={aimEnd} onCast={cast} aimable={false} />
+          </div>
+        </div>
       </div>
 
       <button

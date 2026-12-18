@@ -1,3 +1,4 @@
+import { circleHitsRect, clamp } from "../core/math";
 import { GAME_CONFIG } from "../config/gameConfig";
 import type { GameEngine } from "../combat/GameEngine";
 import type { Fighter, Mob } from "../core/types";
@@ -393,41 +394,75 @@ function drawAimIndicator(ctx: CanvasRenderingContext2D, engine: GameEngine) {
   if (!f.alive) return;
   const aiming = engine.aimPreview.active;
   const ability = engine.aimPreview.ability;
-  const len = aiming ? (ability === "q" ? C.abilities.q.range : ability === "w" ? C.abilities.w.distance : C.vanguard.attackRange) : 90;
-  const dir = { x: Math.cos(f.facing), y: Math.sin(f.facing) };
-
+  const angle = aiming ? Math.atan2(engine.aimDir.y, engine.aimDir.x) : f.facing;
+  const range = ability === "q" ? C.abilities.q.range : ability === "w" ? C.abilities.w.distance : C.vanguard.attackRange;
+  const radius = ability === "q" ? C.abilities.q.radius : C.vanguard.attackProjectileRadius;
+  let end: number = range;
+  if (aiming && ability === "w") {
+    for (let distance = 0; distance <= range; distance += 4) {
+      const point = { x: f.pos.x + Math.cos(angle) * distance, y: f.pos.y + Math.sin(angle) * distance };
+      if (point.x < f.radius || point.y < f.radius || point.x > C.arena.width - f.radius || point.y > C.arena.height - f.radius || C.arena.walls.some((wall) => circleHitsRect(point, f.radius, wall))) {
+        end = clamp(distance - 4, 0, range);
+        break;
+      }
+    }
+  }
   ctx.save();
   ctx.translate(f.pos.x, f.pos.y);
-  ctx.rotate(f.facing);
-  if (aiming) {
-    ctx.fillStyle = "rgba(56,189,248,0.12)";
-    ctx.fillRect(f.radius, -10, len, 20);
-    ctx.strokeStyle = "rgba(125,211,252,0.75)";
-    ctx.setLineDash([16, 12]);
-    ctx.lineWidth = 3;
+  if (aiming && ability === "basic") {
+    ctx.strokeStyle = "rgba(125,211,252,0.45)";
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(f.radius, 0);
-    ctx.lineTo(f.radius + len, 0);
+    ctx.arc(0, 0, range, 0, Math.PI * 2);
+    ctx.stroke();
+    const targets = [engine.enemy, ...engine.mobs];
+    for (const target of targets) {
+      const dx = target.pos.x - f.pos.x;
+      const dy = target.pos.y - f.pos.y;
+      const along = dx * Math.cos(angle) + dy * Math.sin(angle);
+      const across = Math.abs(-dx * Math.sin(angle) + dy * Math.cos(angle));
+      if (target.alive && along > 0 && along <= range && across <= target.radius + radius) {
+        ctx.beginPath();
+        ctx.arc(dx, dy, target.radius + 8, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(251,113,133,0.9)";
+        ctx.stroke();
+      }
+    }
+  }
+  ctx.rotate(angle);
+  if (aiming) {
+    const start = ability === "w" ? 0 : f.radius + 6;
+    ctx.fillStyle = ability === "q" ? "rgba(167,139,250,0.18)" : "rgba(56,189,248,0.12)";
+    ctx.fillRect(start, -radius, end, radius * 2);
+    ctx.strokeStyle = ability === "q" ? "rgba(196,181,253,0.9)" : "rgba(125,211,252,0.85)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(start, -radius, end, radius * 2);
+    ctx.setLineDash([12, 8]);
+    ctx.beginPath();
+    ctx.moveTo(start, 0);
+    ctx.lineTo(start + end, 0);
     ctx.stroke();
     ctx.setLineDash([]);
-    // arrow head
     ctx.beginPath();
-    ctx.moveTo(f.radius + len + 16, 0);
-    ctx.lineTo(f.radius + len - 6, -12);
-    ctx.lineTo(f.radius + len - 6, 12);
-    ctx.closePath();
-    ctx.fillStyle = "rgba(125,211,252,0.85)";
-    ctx.fill();
+    ctx.moveTo(start + end, 0);
+    ctx.lineTo(start + end - 14, -12);
+    ctx.moveTo(start + end, 0);
+    ctx.lineTo(start + end - 14, 12);
+    ctx.stroke();
+    if (ability === "w") {
+      ctx.beginPath();
+      ctx.arc(end, 0, f.radius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
   } else {
     ctx.strokeStyle = "rgba(125,211,252,0.28)";
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(f.radius + 4, 0);
-    ctx.lineTo(f.radius + len * 0.5, 0);
+    ctx.lineTo(f.radius + 45, 0);
     ctx.stroke();
   }
   ctx.restore();
-  void dir;
 }
 
 function healthBar(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, ratio: number, color: string) {

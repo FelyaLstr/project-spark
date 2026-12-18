@@ -1,13 +1,33 @@
-import { useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 
 type Props = { onChange: (v: { x: number; y: number }) => void };
 
 export function Joystick({ onChange }: Props) {
+  const pointer = useRef<number | null>(null);
+  const changeRef = useRef(onChange);
+  changeRef.current = onChange;
   const ref = useRef<HTMLDivElement>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
   const [active, setActive] = useState(false);
 
+  useEffect(() => {
+    const abort = () => {
+      pointer.current = null;
+      setActive(false);
+      setKnob({ x: 0, y: 0 });
+      changeRef.current({ x: 0, y: 0 });
+    };
+    const hide = () => { if (document.hidden) abort(); };
+    window.addEventListener("blur", abort);
+    document.addEventListener("visibilitychange", hide);
+    return () => {
+      window.removeEventListener("blur", abort);
+      document.removeEventListener("visibilitychange", hide);
+    };
+  }, []);
+
   const handle = (e: RPointerEvent<HTMLDivElement>) => {
+    if (pointer.current !== e.pointerId) return;
     const el = ref.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
@@ -26,7 +46,9 @@ export function Joystick({ onChange }: Props) {
   };
 
   const end = (e: RPointerEvent<HTMLDivElement>) => {
-    e.currentTarget.releasePointerCapture?.(e.pointerId);
+    if (pointer.current !== e.pointerId) return;
+    pointer.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
     setActive(false);
     setKnob({ x: 0, y: 0 });
     onChange({ x: 0, y: 0 });
@@ -35,7 +57,13 @@ export function Joystick({ onChange }: Props) {
   return (
     <div
       ref={ref}
+      role="group"
+      aria-label="Movement joystick"
+      data-active={active}
       onPointerDown={(e) => {
+        if (pointer.current !== null || (e.pointerType === "mouse" && e.button !== 0)) return;
+        e.preventDefault();
+        pointer.current = e.pointerId;
         e.currentTarget.setPointerCapture(e.pointerId);
         setActive(true);
         handle(e);
@@ -43,7 +71,8 @@ export function Joystick({ onChange }: Props) {
       onPointerMove={(e) => active && handle(e)}
       onPointerUp={end}
       onPointerCancel={end}
-      className="relative size-36 touch-none rounded-full border border-border/70 bg-card/40 backdrop-blur-sm"
+      onLostPointerCapture={end}
+      className="relative size-[116px] sm:size-36 shrink-0 touch-none rounded-full border border-border/70 bg-card/40 backdrop-blur-sm"
     >
       <div className="absolute inset-4 rounded-full border border-border/40" />
       <div
