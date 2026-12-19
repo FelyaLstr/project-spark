@@ -2,6 +2,7 @@ import { circleHitsRect, clamp } from "../core/math";
 import { GAME_CONFIG } from "../config/gameConfig";
 import type { GameEngine } from "../combat/GameEngine";
 import type { Fighter, Mob } from "../core/types";
+import { drawDirectionalSprite, drawStoneFloor } from "./arenaArt";
 
 const C = GAME_CONFIG;
 
@@ -37,10 +38,16 @@ export function render(
   drawWalls(ctx);
   drawEffectsUnder(ctx, engine);
   drawAimIndicator(ctx, engine);
-  for (const m of engine.mobs) if (m.alive) drawMob(ctx, m, engine.time);
-
-  drawFighter(ctx, engine.enemy, "#fb7185", "#7f1d3a");
-  drawFighter(ctx, engine.player, "#38bdf8", "#0e4a6e");
+  // Ground anchors determine overlap; only the presentation order changes.
+  const units = [engine.enemy, engine.player, ...engine.mobs.filter((m) => m.alive)];
+  units.sort((a, b) => a.pos.y - b.pos.y);
+  for (const unit of units) {
+    if ("team" in unit) {
+      drawFighter(ctx, unit, unit.team === "A" ? "#38bdf8" : "#fb7185", "#15121b");
+    } else {
+      drawMob(ctx, unit, engine.time);
+    }
+  }
 
   drawProjectiles(ctx, engine);
   drawEffectsOver(ctx, engine);
@@ -121,6 +128,8 @@ function drawFloor(ctx: CanvasRenderingContext2D, time: number) {
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, H);
 
+  const textured = drawStoneFloor(ctx, W, H);
+  if (!textured) {
   // fine weave texture — two offset grids read as dark stone tiling
   ctx.save();
   ctx.strokeStyle = "rgba(125,211,252,0.035)";
@@ -181,11 +190,12 @@ function drawFloor(ctx: CanvasRenderingContext2D, time: number) {
   ctx.closePath();
   ctx.stroke();
   ctx.restore();
+  }
 
   // boundary: inner falloff + double neon edge
   ctx.save();
   const edge = ctx.createLinearGradient(0, 0, 0, 120);
-  edge.addColorStop(0, "rgba(56,189,248,0.10)");
+  edge.addColorStop(0, "rgba(139,92,246,0.08)");
   edge.addColorStop(1, "rgba(56,189,248,0)");
   ctx.fillStyle = edge;
   ctx.fillRect(0, 0, W, 120);
@@ -195,9 +205,9 @@ function drawFloor(ctx: CanvasRenderingContext2D, time: number) {
   ctx.fillStyle = edge;
   ctx.fillRect(0, 0, W, 120);
   ctx.restore();
-  ctx.shadowColor = "rgba(56,189,248,0.8)";
-  ctx.shadowBlur = 26;
-  ctx.strokeStyle = "rgba(125,211,252,0.55)";
+  ctx.shadowColor = "rgba(167,139,250,0.45)";
+  ctx.shadowBlur = 12;
+  ctx.strokeStyle = "rgba(167,132,77,0.7)";
   ctx.lineWidth = 5;
   ctx.strokeRect(0, 0, W, H);
   ctx.shadowBlur = 0;
@@ -322,11 +332,21 @@ function drawWalls(ctx: CanvasRenderingContext2D) {
     ctx.fillRect(w.x + 4, w.y + 6, w.w, w.h);
 
     const g = ctx.createLinearGradient(w.x, w.y, w.x, w.y + w.h);
-    g.addColorStop(0, "#2a3555");
-    g.addColorStop(0.35, "#1c2440");
-    g.addColorStop(1, "#111726");
+    g.addColorStop(0, "#51483b");
+    g.addColorStop(0.35, "#302c29");
+    g.addColorStop(1, "#18161b");
     ctx.fillStyle = g;
     ctx.fillRect(w.x, w.y, w.w, w.h);
+
+    // Masonry joints and a bevel remain inside the exact collision footprint.
+    ctx.strokeStyle = "rgba(5,4,7,0.6)";
+    ctx.lineWidth = 2;
+    for (let x = w.x + 36; x < w.x + w.w; x += 36) {
+      ctx.beginPath();
+      ctx.moveTo(x, w.y + 4);
+      ctx.lineTo(x, w.y + w.h - 4);
+      ctx.stroke();
+    }
 
     // engraved inner line
     ctx.strokeStyle = "rgba(139,92,246,0.25)";
@@ -334,11 +354,11 @@ function drawWalls(ctx: CanvasRenderingContext2D) {
     ctx.strokeRect(w.x + 6, w.y + 6, Math.max(0, w.w - 12), Math.max(0, w.h - 12));
 
     // neon crest
-    ctx.fillStyle = "rgba(125,211,252,0.22)";
+    ctx.fillStyle = "rgba(181,151,102,0.32)";
     ctx.fillRect(w.x, w.y, w.w, 4);
-    ctx.shadowColor = "rgba(56,189,248,0.7)";
-    ctx.shadowBlur = 14;
-    ctx.strokeStyle = "rgba(125,211,252,0.6)";
+    ctx.shadowColor = "rgba(139,92,246,0.35)";
+    ctx.shadowBlur = 8;
+    ctx.strokeStyle = "rgba(167,132,77,0.65)";
     ctx.lineWidth = 2;
     ctx.strokeRect(w.x, w.y, w.w, w.h);
     ctx.restore();
@@ -493,7 +513,7 @@ function drawFighter(ctx: CanvasRenderingContext2D, f: Fighter, color: string, d
   ctx.save();
   ctx.scale(1, 0.45);
   ctx.beginPath();
-  ctx.arc(0, f.radius * 1.5, f.radius * 1.05, 0, Math.PI * 2);
+  ctx.arc(0, 0, f.radius * 1.2, 0, Math.PI * 2);
   ctx.fillStyle = "rgba(0,0,0,0.45)";
   ctx.fill();
   ctx.restore();
@@ -553,7 +573,7 @@ function drawFighter(ctx: CanvasRenderingContext2D, f: Fighter, color: string, d
   ctx.save();
   ctx.scale(1, 0.5);
   ctx.beginPath();
-  ctx.arc(0, f.radius * 1.4, f.radius * 1.35, 0, Math.PI * 2);
+  ctx.arc(0, 0, f.radius * 1.1, 0, Math.PI * 2);
   ctx.strokeStyle = `${color}aa`;
   ctx.lineWidth = 2.5;
   ctx.shadowColor = color;
@@ -564,6 +584,12 @@ function drawFighter(ctx: CanvasRenderingContext2D, f: Fighter, color: string, d
   ctx.fill();
   ctx.restore();
 
+  // Keep the ground anchor at the combat position; bodies project above it.
+  const moving = Math.hypot(f.vel.x, f.vel.y) > 20;
+  const stride = moving ? Math.sin(now / 85) * 1.5 : 0;
+  const size = f.radius * 4.8;
+  const sprite = drawDirectionalSprite(ctx, "vanguard", f.facing, -size / 2, -size * 0.84 + stride, size, f.hitFlash > 0);
+  if (!sprite) {
   ctx.save();
   ctx.rotate(f.facing + Math.PI / 2); // local space: character faces "up" (-Y)
   const R = f.radius;
@@ -684,9 +710,16 @@ function drawFighter(ctx: CanvasRenderingContext2D, f: Fighter, color: string, d
   ctx.shadowBlur = 8;
   ctx.stroke();
   ctx.restore();
+  }
+  // Exact continuous facing remains readable between the eight sprite directions.
+  ctx.strokeStyle = `${color}bb`;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, 0, f.radius + 5, f.facing - 0.22, f.facing + 0.22);
+  ctx.stroke();
   ctx.restore();
 
-  healthBar(ctx, f.pos.x, f.pos.y - f.radius - 18, 60, f.hp / f.maxHp, color);
+  healthBar(ctx, f.pos.x, f.pos.y - (sprite ? size * 0.86 : f.radius + 18), 60, f.hp / f.maxHp, color);
 }
 
 
@@ -753,6 +786,9 @@ function drawMob(ctx: CanvasRenderingContext2D, m: Mob, time: number) {
     const flash = m.hitFlash > 0;
     const skitter = Math.sin(time * (hostile ? 13 : 5) + m.pos.x * 0.05);
     const heading = Math.atan2(m.pos.y - m.home.y, m.pos.x - m.home.x);
+    const spriteSize = R * 4;
+    const sprite = drawDirectionalSprite(ctx, "crawler", heading, -spriteSize / 2, -spriteSize * 0.55, spriteSize, flash);
+    if (!sprite) {
     ctx.rotate(heading + Math.PI / 2);
 
     // skittering legs
@@ -830,6 +866,7 @@ function drawMob(ctx: CanvasRenderingContext2D, m: Mob, time: number) {
       ctx.beginPath();
       ctx.arc(s * R * 0.24, -R * 0.6, R * 0.13, 0, Math.PI * 2);
       ctx.fill();
+    }
     }
     ctx.restore();
   }

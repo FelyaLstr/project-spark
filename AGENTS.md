@@ -8,3 +8,5 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
+
+- Keep 2.5D textures, directional sprites and browser-only image caches in `src/game/rendering`; rendering must not alter combat coordinates, camera transforms, timing or controls.
