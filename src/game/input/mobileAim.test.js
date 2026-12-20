@@ -39,7 +39,7 @@ describe("mobile cast rules", () => {
     expect(isInCancelZone(origin, null)).toBe(false);
   });
   test("tap prefers a reachable enemy over a closer mob", () => {
-    expect(tapAim("q", origin, target(200, 0), [target(0, 20)], fallback, origin)).toEqual({ x: 1, y: 0 });
+    expect(tapAim("q", origin, target(120, 0), [target(0, 20)], fallback, origin)).toEqual({ x: 1, y: 0 });
   });
   test("tap farms nearest live mob when opponent is out of range", () => {
     expect(tapAim("basic", origin, target(900, 0), [target(0, 50, false), target(0, 100), target(200, 0)], fallback, origin)).toEqual({ x: 0, y: 1 });

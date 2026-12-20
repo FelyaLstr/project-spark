@@ -2,6 +2,8 @@ import { GAME_CONFIG } from "../config/gameConfig";
 import {
   add,
   clamp,
+  circleHitsSector,
+  segmentHitsRect,
   dist,
   norm,
   resolveCircleRect,
@@ -479,13 +481,7 @@ export class GameEngine {
 
     if (key === "basic") {
       f.cooldowns.basic = v.attackCooldown * cdm;
-      this.spawnProjectile(f, "basic", dir, {
-        speed: v.attackProjectileSpeed,
-        radius: v.attackProjectileRadius,
-        damage: v.attackDamage * this.damageMult(f),
-        range: v.attackRange,
-        trailMax: v.attackTrailLength,
-      });
+      this.swordStrike(f, dir, v.attackRange, v.attackArc, v.attackDamage * this.damageMult(f), v.attackSwingDuration);
       return;
     }
 
@@ -493,23 +489,19 @@ export class GameEngine {
       const q = C.abilities.q;
       f.cooldowns.q = q.cooldown * cdm;
       this.pushEffect({
-        kind: "telegraph-line",
+        kind: "telegraph-swing",
         pos: { ...f.pos },
         dir,
         radius: q.range,
+        arc: q.arc,
         life: q.qTelegraphDuration,
         color: f.team === "A" ? "#a78bfa" : "#fb923c",
       });
       const damage = q.damage * this.damageMult(f);
       this.later(q.qTelegraphDuration, () => {
-        if (!f.alive) return;
-        this.spawnProjectile(f, "q", dir, {
-          speed: q.speed,
-          radius: q.radius,
-          damage,
-          range: q.range,
-          trailMax: q.trailLength,
-        });
+        if (!f.alive || this.phase === "PLAYER_DEAD" || this.phase === "RESULTS") return;
+        this.swordStrike(f, dir, q.range, q.arc, damage, q.swingDuration);
+
       });
       return;
     }
@@ -551,9 +543,22 @@ export class GameEngine {
       f.ultActiveFor = C.abilities.r.duration;
       this.pushEffect({ kind: "hit", pos: { ...f.pos }, radius: 130, life: 0.7, color: "#fbbf24" });
       this.pushEffect({ kind: "shockwave", pos: { ...f.pos }, radius: 110, life: 0.5, color: "#fbbf24" });
-      this.pushEffect({ kind: "text", pos: { ...f.pos }, text: "OVERDRIVE", life: 1.4, color: "#fbbf24" });
-      this.announce(f.team === "A" ? "OVERDRIVE" : "ENEMY OVERDRIVE");
+      this.pushEffect({ kind: "text", pos: { ...f.pos }, text: "BATTLE RUSH", life: 1.4, color: "#fbbf24" });
+      this.announce(f.team === "A" ? "BATTLE RUSH" : "ENEMY BATTLE RUSH");
     }
+  }
+
+  private swordStrike(f: Fighter, dir: Vec, range: number, arc: number, damage: number, duration: number) {
+    this.pushEffect({ kind: "slash", pos: { ...f.pos }, dir, radius: range, arc, life: duration, color: f.team === "A" ? "#e4cf9b" : "#fb9b83" });
+    let hit = false;
+    for (const target of this.hittableTargets(f)) {
+      if (!circleHitsSector(f.pos, dir, range, arc, target.pos, target.radius)) continue;
+      if (C.arena.walls.some((wall) => segmentHitsRect(f.pos, target.pos, wall))) continue;
+      this.applyDamage(f, target, damage);
+      hit = true;
+    }
+    if (hit) f.stats.abilitiesHit += 1;
+    else f.stats.abilitiesMissed += 1;
   }
 
   private foeOf(f: Fighter) {

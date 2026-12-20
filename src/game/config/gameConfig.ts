@@ -59,24 +59,27 @@ export const GAME_CONFIG = {
     deceleration: 3200,
     attackDamage: 16,
     attackCooldown: 0.62,
-    attackRange: 430,
-    /** fast + flat: ATK is the reliable poke, ~0.48s to max range */
+    attackRange: 100,
+    /** Reserved projectile fields; ATK now resolves as a sword sector. */
     attackProjectileSpeed: 900,
     attackProjectileRadius: 9,
     attackTrailLength: 7,
-    /** legacy melee arc values, unused by the projectile attack */
+    /** Half-angle of the basic sword sweep. */
     attackArc: Math.PI / 3,
+    attackSwingDuration: 0.2,
   },
   abilities: {
     q: {
-      name: "Strike",
+      name: "Cleave",
       cooldown: 4,
       damage: 46,
-      /** slower + fatter than ATK so it reads as a dodgeable skillshot (~0.86s to max range) */
+      /** Reserved projectile speed; Q now resolves as a telegraphed sword cleave. */
       speed: 760,
-      range: 640,
+      range: 150,
       radius: 17,
-      /** windup before the bolt leaves — must be reactable but never turn-based */
+      arc: Math.PI / 4,
+      swingDuration: 0.28,
+      /** Visible windup before the heavy sword strike. */
       qTelegraphDuration: 0.3,
       trailLength: 14,
     },
@@ -92,7 +95,7 @@ export const GAME_CONFIG = {
     e: { name: "Shockwave", cooldown: 8, radius: 150, damage: 35, knockback: 260, telegraph: 0.25 },
 
     r: {
-      name: "Overdrive",
+      name: "Battle Rush",
       chargeMax: 100,
       duration: 5,
       damageMult: 1.15,

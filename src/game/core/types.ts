@@ -117,6 +117,7 @@ export type Effect = {
   id: string;
   kind:
     | "telegraph-line"
+    | "telegraph-swing"
     | "shockwave"
     | "hit"
     | "impact-ring"
@@ -130,6 +131,7 @@ export type Effect = {
   pos: Vec;
   dir?: Vec;
   radius?: number;
+  arc?: number;
   life: number;
   maxLife: number;
   text?: string;

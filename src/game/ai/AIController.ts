@@ -29,26 +29,9 @@ const rot = (v: Vec, a: number): Vec => ({
   y: v.x * Math.sin(a) + v.y * Math.cos(a),
 });
 
-const ZERO: Vec = { x: 0, y: 0 };
+const duelingSwordWindup = (foe: Fighter) => foe.cooldowns.q > GAME_CONFIG.abilities.q.cooldown - GAME_CONFIG.abilities.q.qTelegraphDuration;
 
-/**
- * Cheap projectile leading: two fixed-point iterations of
- * "how long until the shot arrives -> where will they be then".
- * Never solves the exact quadratic; that is intentional.
- */
-function leadAim(self: Fighter, target: AimTarget, projectileSpeed: number, leadFactor: number): Vec {
-  let t = dist(self.pos, target.pos) / projectileSpeed;
-  for (let i = 0; i < 2; i++) {
-    const px = target.pos.x + target.vel.x * t * leadFactor;
-    const py = target.pos.y + target.vel.y * t * leadFactor;
-    t = Math.min(GAME_CONFIG.ai.maxLeadSeconds, Math.hypot(px - self.pos.x, py - self.pos.y) / projectileSpeed);
-  }
-  const predicted: Vec = {
-    x: target.pos.x + target.vel.x * t * leadFactor,
-    y: target.pos.y + target.vel.y * t * leadFactor,
-  };
-  return norm(sub(predicted, self.pos));
-}
+const ZERO: Vec = { x: 0, y: 0 };
 
 function nearestMob(mobs: Mob[], p: Vec, maxDist = Infinity): Mob | null {
   let best: Mob | null = null;
@@ -137,7 +120,7 @@ export function createAIController(difficulty: AIDifficulty = GAME_CONFIG.ai.dif
       const toFoe = norm(sub(foe.pos, self.pos));
       const range = dist(self.pos, foe.pos);
 
-      // pick what we are actually shooting at this frame
+      // pick the current sword target
       const campMob = camp ? nearestMob(w.mobs.filter((m) => m.campId === camp.id), self.pos) : null;
       const closeMob = nearestMob(w.mobs, self.pos, 200);
       const attackMob = mode === "FARM" ? (campMob ?? closeMob) : mode === "CONTEST" ? null : closeMob;
@@ -157,14 +140,14 @@ export function createAIController(difficulty: AIDifficulty = GAME_CONFIG.ai.dif
         // minimal core awareness: walk in to capture / contest while it is active
         move = norm(sub(w.corePos, self.pos));
       } else if (mode === "FARM" && campMob) {
-        // close in on the crawler, then hold a short poke distance
-        const delta = targetRange - 190;
-        move = Math.abs(delta) < 40 ? perp : norm({ x: toTarget.x * Math.sign(delta), y: toTarget.y * Math.sign(delta) });
+        // close to sword range before circling the crawler
+        const delta = targetRange - C.vanguard.attackRange * 0.72;
+        move = Math.abs(delta) < 15 ? perp : norm({ x: toTarget.x * Math.sign(delta), y: toTarget.y * Math.sign(delta) });
       } else if (mode === "CONTEST" && camp && dist(self.pos, camp.pos) > FARM.contestRadius) {
         move = norm(sub(camp.pos, self.pos));
       } else {
-        const delta = range - cfg.preferredRange;
-        if (Math.abs(delta) < 60) move = perp;
+        const delta = range - C.vanguard.attackRange * 0.72;
+        if (Math.abs(delta) < 15) move = perp;
         else
           move = norm({
             x: toFoe.x * Math.sign(delta) + perp.x * cfg.strafe,
@@ -184,7 +167,7 @@ export function createAIController(difficulty: AIDifficulty = GAME_CONFIG.ai.dif
       }
 
       // ---- threat detection: dodge incoming projectiles with W ----
-      let threatened = false;
+      let threatened = targetRange <= C.abilities.q.range + self.radius && duelingSwordWindup(foe);
       for (const p of w.projectiles) {
         if (p.team === self.team) continue;
         const rel = sub(self.pos, p.pos);
@@ -207,25 +190,21 @@ export function createAIController(difficulty: AIDifficulty = GAME_CONFIG.ai.dif
         else if (mode === "RETREAT" && self.cooldowns.w <= 0 && range < 300) decision = "w";
         else if (dueling && self.ultCharge >= C.abilities.r.chargeMax && range < 420 && Math.random() < cfg.useUlt)
           decision = "r";
-        else if (self.cooldowns.q <= 0 && targetRange < C.abilities.q.range * 0.8 && Math.random() < cfg.qChance)
+        else if (self.cooldowns.q <= 0 && targetRange <= C.abilities.q.range + engaged.radius && Math.random() < cfg.qChance)
           decision = "q";
-        else if (self.cooldowns.basic <= 0 && targetRange < C.vanguard.attackRange * 0.9) decision = "basic";
+        else if (self.cooldowns.basic <= 0 && targetRange <= C.vanguard.attackRange + engaged.radius) decision = "basic";
       }
 
       let cast = decision;
       decision = null;
 
-      // ---- aiming: lead the target for projectiles, then add human-ish error ----
+      // ---- sword aiming with human-ish error ----
       let aim: Vec;
       if (cast === "q" || cast === "basic") {
-        const projSpeed = cast === "q" ? C.abilities.q.speed : C.vanguard.attackProjectileSpeed;
-        // Q also has to cover its own windup, so treat it as a slower shot
-        const effSpeed =
-          cast === "q"
-            ? projSpeed / (1 + (C.abilities.q.qTelegraphDuration * projSpeed) / Math.max(1, targetRange))
-            : projSpeed;
-        aim = leadAim(self, engaged, effSpeed, cfg.leadFactor);
-        aim = rot(aim, (Math.random() - 0.5) * (cfg.aimError + cfg.leadError) * 2);
+        // Only Q's short sword windup needs prediction; ATK has no travel time.
+        const lead = cast === "q" ? C.abilities.q.qTelegraphDuration * cfg.leadFactor : 0;
+        aim = norm(sub({ x: engaged.pos.x + engaged.vel.x * lead, y: engaged.pos.y + engaged.vel.y * lead }, self.pos));
+        aim = rot(aim, (Math.random() - 0.5) * (cfg.aimError) * 2);
       } else {
         aim = rot(toTarget, (Math.random() - 0.5) * cfg.aimError * 2);
       }

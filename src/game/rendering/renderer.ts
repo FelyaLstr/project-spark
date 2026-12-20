@@ -1,4 +1,4 @@
-import { circleHitsRect, clamp } from "../core/math";
+import { circleHitsRect, circleHitsSector, segmentHitsRect, clamp } from "../core/math";
 import { GAME_CONFIG } from "../config/gameConfig";
 import type { GameEngine } from "../combat/GameEngine";
 import type { Fighter, Mob } from "../core/types";
@@ -429,25 +429,27 @@ function drawAimIndicator(ctx: CanvasRenderingContext2D, engine: GameEngine) {
   }
   ctx.save();
   ctx.translate(f.pos.x, f.pos.y);
-  if (aiming && ability === "basic") {
-    ctx.strokeStyle = "rgba(125,211,252,0.45)";
+  if (aiming && (ability === "basic" || ability === "q")) {
+    const arc = ability === "q" ? C.abilities.q.arc : C.vanguard.attackArc;
+    ctx.fillStyle = ability === "q" ? "rgba(196,181,253,0.16)" : "rgba(228,207,155,0.16)";
+    ctx.strokeStyle = ability === "q" ? "rgba(196,181,253,0.85)" : "rgba(228,207,155,0.85)";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(0, 0, range, 0, Math.PI * 2);
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, range, angle - arc, angle + arc);
+    ctx.closePath();
+    ctx.fill();
     ctx.stroke();
-    const targets = [engine.enemy, ...engine.mobs];
-    for (const target of targets) {
-      const dx = target.pos.x - f.pos.x;
-      const dy = target.pos.y - f.pos.y;
-      const along = dx * Math.cos(angle) + dy * Math.sin(angle);
-      const across = Math.abs(-dx * Math.sin(angle) + dy * Math.cos(angle));
-      if (target.alive && along > 0 && along <= range && across <= target.radius + radius) {
+    for (const target of [engine.enemy, ...engine.mobs]) {
+      if (target.alive && circleHitsSector(f.pos, engine.aimDir, range, arc, target.pos, target.radius) && !C.arena.walls.some((wall) => segmentHitsRect(f.pos, target.pos, wall))) {
         ctx.beginPath();
-        ctx.arc(dx, dy, target.radius + 8, 0, Math.PI * 2);
+        ctx.arc(target.pos.x - f.pos.x, target.pos.y - f.pos.y, target.radius + 8, 0, Math.PI * 2);
         ctx.strokeStyle = "rgba(251,113,133,0.9)";
         ctx.stroke();
       }
     }
+    ctx.restore();
+    return;
   }
   ctx.rotate(angle);
   if (aiming) {
@@ -968,6 +970,23 @@ function drawEffectsUnder(ctx: CanvasRenderingContext2D, engine: GameEngine) {
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
+    if (e.kind === "telegraph-swing" && e.dir) {
+      const a = Math.atan2(e.dir.y, e.dir.x), arc = e.arc ?? C.abilities.q.arc;
+      const color = e.color ?? "#c4b5fd";
+      ctx.save();
+      ctx.translate(e.pos.x, e.pos.y);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, e.radius ?? C.abilities.q.range, a - arc, a + arc);
+      ctx.closePath();
+      ctx.fillStyle = `${color}22`;
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = 0.45 + (1 - t) * 0.5;
+      ctx.lineWidth = 2;
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
     if (e.kind === "telegraph-line" && e.dir) {
       // charge-up lane: fills toward the caster's aim during the windup
       const charge = 1 - t;
@@ -1028,14 +1047,33 @@ function drawEffectsOver(ctx: CanvasRenderingContext2D, engine: GameEngine) {
       ctx.restore();
     }
     if (e.kind === "slash" && e.dir) {
-      const a = Math.atan2(e.dir.y, e.dir.x);
+      const a = Math.atan2(e.dir.y, e.dir.x), arc = e.arc ?? C.vanguard.attackArc;
+      const reach = e.radius ?? C.vanguard.attackRange;
+      const sweep = a - arc + (1 - t) * arc * 2;
+      ctx.save();
+      ctx.translate(e.pos.x, e.pos.y);
+      ctx.globalAlpha = Math.min(1, t * 2);
+      ctx.shadowColor = e.color ?? "#e4cf9b";
+      ctx.shadowBlur = 10;
       ctx.beginPath();
-      ctx.arc(e.pos.x, e.pos.y, (e.radius ?? 120) * 0.85, a - C.vanguard.attackArc, a + C.vanguard.attackArc);
-      ctx.strokeStyle = `${e.color ?? "#38bdf8"}`;
-      ctx.globalAlpha = t;
-      ctx.lineWidth = 10;
+      ctx.arc(0, 0, reach * 0.85, Math.max(a - arc, sweep - 0.7), sweep);
+      ctx.strokeStyle = e.color ?? "#e4cf9b";
+      ctx.lineWidth = 8 * t + 2;
       ctx.stroke();
-      ctx.globalAlpha = 1;
+      // A solid steel blade follows the sweep; no traveling orb or projectile.
+      ctx.rotate(sweep);
+      ctx.beginPath();
+      ctx.moveTo(22, -3);
+      ctx.lineTo(reach, 0);
+      ctx.lineTo(reach * 0.72, 6);
+      ctx.lineTo(22, 3);
+      ctx.closePath();
+      ctx.fillStyle = "#e6e1d5";
+      ctx.fill();
+      ctx.strokeStyle = "#8c7753";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.restore();
     }
     if (e.kind === "hit" || e.kind === "core-ring") {
       ctx.beginPath();

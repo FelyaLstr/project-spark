@@ -1,3 +1,4 @@
+import { Sword, Swords } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { AimGesture, AIM_DEAD_ZONE } from "@/game/input/mobileAim";
 import type { AbilityKey } from "@/game/core/types";
@@ -90,6 +91,7 @@ export function AbilityButton({
       ref={ref}
       type="button"
       aria-label={`Ability ${label}`}
+      title={{ basic: "Sword slash — close-range sweep", q: "Cleave — heavy directed sword strike", w: "Dash — evade or close distance", e: "Shockwave", r: "Battle Rush — empowered sword combat" }[ability]}
       aria-disabled={!ready}
       data-aiming={drag}
       data-cancelled={cancelled}
@@ -142,7 +144,9 @@ export function AbilityButton({
         <span className="pointer-events-none absolute -inset-1 animate-pulse rounded-full border border-primary/25" />
       )}
       <span className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center leading-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]">
+        {(ability === "basic" || ability === "q") && (ability === "q" ? <Swords className="mb-1 size-4" aria-hidden="true" /> : <Sword className="mb-1 size-5" aria-hidden="true" />)}
         <span>{label}</span>
+        {ready && <span className="mt-1 text-[8px] tracking-normal">{{ basic: "SLASH", q: "CLEAVE", w: "DASH", e: "", r: "RUSH" }[ability]}</span>}
         {cooldown > 0 && (
           <span className="mt-0.5 font-mono text-[11px] font-semibold text-foreground/80">{cooldown.toFixed(1)}</span>
         )}
