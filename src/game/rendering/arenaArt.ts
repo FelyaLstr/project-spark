@@ -44,6 +44,16 @@ export function drawStoneFloor(ctx: CanvasRenderingContext2D, width: number, hei
   return true;
 }
 
+/** Reuse the arena's real stone grain on masonry, without additional downloads. */
+export function drawStoneSurface(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number): boolean {
+  const art = texture("floor");
+  if (!art) return false;
+  const sourceW = Math.min(art.image.naturalWidth, width * 2);
+  const sourceH = Math.min(art.image.naturalHeight, height * 2);
+  ctx.drawImage(art.image, art.image.naturalWidth * 0.12, art.image.naturalHeight * 0.08, sourceW, sourceH, x, y, width, height);
+  return true;
+}
+
 export function drawDirectionalSprite(
   ctx: CanvasRenderingContext2D, kind: SpriteKind, angle: number,
   x: number, y: number, size: number, hitFlash: boolean,

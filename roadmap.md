@@ -1,4 +1,7 @@
 # Current work
-- [x] Replace ATK and Q projectiles with directional sword strikes and shared damage handling.
-- [x] Adapt opponent spacing, aiming previews and sword feedback; retain mobile gestures, W and R bonuses.
-- [x] Check sword rules and control tests; desktop/mobile match at 414×761, 896×414 and 1280×1800, including two-finger aim/release and cancel. Build checks passed.
+- [ ] Add textured raised masonry, ground shadows and wall/unit depth ordering without changing collision or camera.
+- [ ] Add restrained arena lighting, edge haze and dust; improve sword, Q, dash, CORE and Battle Rush visuals.
+- [ ] Check desktop and both mobile orientations, rendering under missing textures, and existing combat/control regressions.
+
+# Next agreed phase
+- Character animation pass follows this environment/effects pass (separate request).
