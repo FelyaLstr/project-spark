@@ -115,6 +115,7 @@ export type Projectile = {
 
 export type Effect = {
   id: string;
+  owner?: string;
   kind:
     | "telegraph-line"
     | "telegraph-swing"

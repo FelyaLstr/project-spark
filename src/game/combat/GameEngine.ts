@@ -490,6 +490,7 @@ export class GameEngine {
       f.cooldowns.q = q.cooldown * cdm;
       this.pushEffect({
         kind: "telegraph-swing",
+        owner: f.id,
         pos: { ...f.pos },
         dir,
         radius: q.range,
@@ -549,7 +550,7 @@ export class GameEngine {
   }
 
   private swordStrike(f: Fighter, dir: Vec, range: number, arc: number, damage: number, duration: number) {
-    this.pushEffect({ kind: "slash", pos: { ...f.pos }, dir, radius: range, arc, life: duration, color: f.team === "A" ? "#e4cf9b" : "#fb9b83" });
+    this.pushEffect({ kind: "slash", owner: f.id, pos: { ...f.pos }, dir, radius: range, arc, life: duration, color: f.team === "A" ? "#e4cf9b" : "#fb9b83" });
     let hit = false;
     for (const target of this.hittableTargets(f)) {
       if (!circleHitsSector(f.pos, dir, range, arc, target.pos, target.radius)) continue;
@@ -832,7 +833,13 @@ export class GameEngine {
   }
 
   private updateEffects(dt: number) {
-    for (const e of this.effects) e.life -= dt;
+    for (const e of this.effects) {
+      e.life -= dt;
+      if (e.owner && (e.kind === "telegraph-swing" || e.kind === "slash")) {
+        const owner = e.owner === this.player.id ? this.player : this.enemy;
+        e.pos = { ...owner.pos };
+      }
+    }
     this.effects = this.effects.filter((e) => e.life > 0);
   }
 

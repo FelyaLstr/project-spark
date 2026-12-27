@@ -14,12 +14,12 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "Fast 1v1 top-down arena duels: dodge skillshots, farm neutral camps for Essence, and contest The Core.",
+          "Fast 1v1 top-down arena duels: fight with sword strikes, farm neutral camps for Essence, and contest The Core.",
       },
       { property: "og:title", content: "Vanguard Arena — 1v1 PvP Mini Game" },
       {
         property: "og:description",
-        content: "Fast 1v1 top-down arena duels with skillshots, neutral camps and a contested Core objective.",
+        content: "Fast 1v1 top-down arena duels with sword combat, neutral camps and a contested Core objective.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -190,7 +190,7 @@ function Menu({
       <div className="mt-auto pt-8 text-center text-[11px] leading-relaxed text-muted-foreground">
         Mobile: joystick to move, drag ability buttons to aim, release to cast.
         <br />
-        Desktop: WASD move · mouse aim · LMB attack · Q skillshot · Shift dash · R ultimate.
+        Desktop: WASD move · mouse aim · LMB attack · Q cleave · Shift dash · R ultimate.
       </div>
     </>
   );

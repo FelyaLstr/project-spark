@@ -265,7 +265,7 @@ export function ArenaScreen({ opponentName, onFinish, onQuit }: Props) {
             | ENEMY{" "}
             <span className="text-destructive">{hud?.enemy.stats.coreCaptures ?? 0}</span>
           </span>
-          {p && p.ultActiveFor > 0 && <Chip>OVERDRIVE</Chip>}
+          {p && p.ultActiveFor > 0 && <Chip>BATTLE RUSH</Chip>}
         </div>
       </div>
 

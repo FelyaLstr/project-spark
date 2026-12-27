@@ -1,6 +1,6 @@
 import { describe, test, expect } from "bun:test";
 import { GameEngine } from "./GameEngine.ts";
-import { GAME_CONFIG as C } from "../config/gameConfig.ts";
+import { makeMob } from "../mobs/mobs.ts";
 import { circleHitsSector } from "../core/math.ts";
 import { createAIController } from "../ai/AIController.ts";
 
@@ -85,6 +85,38 @@ describe("pure swordsman", () => {
     e.tryCast(e.player, "basic", right);
     expect(e.enemy.hp).toBeCloseTo(300 - 16 * 1.05 * 1.1);
   });
+  test("sword sweep hits nearby crawlers and keeps final-blow Essence", () => {
+    const e = duel(300);
+    const a = makeMob("crawler", { x: 760, y: 440 }, 0);
+    const b = makeMob("crawler", { x: 760, y: 460 }, 0);
+    a.hp = 16;
+    e.mobs = [a, b];
+    e.tryCast(e.player, "basic", right);
+    expect(a.alive).toBe(false);
+    expect(b.hp).toBe(104);
+    expect(e.player.essence).toBe(5);
+    expect(e.player.stats.mobsKilled).toBe(1);
+  });
+  test("cooldown prevents a duplicate sword hit", () => {
+    const e = duel();
+    e.tryCast(e.player, "basic", right);
+    e.tryCast(e.player, "basic", right);
+    expect(e.enemy.hp).toBe(284);
+  });
+  test("a dead caster cannot complete a pending cleave", () => {
+    const e = duel();
+    e.tryCast(e.player, "q", right);
+    e.player.alive = false;
+    advance(e, 0.4);
+    expect(e.enemy.hp).toBe(300);
+  });
+  test("cleave preview follows the moving swordsman", () => {
+    const e = duel(300);
+    e.tryCast(e.player, "q", right);
+    e.player.pos.x = 720;
+    advance(e, 0.01);
+    expect(e.effects.find(fx => fx.kind === "telegraph-swing").pos).toEqual(e.player.pos);
+  });
   test("sector uses circle edges, not just target centers", () => {
     expect(circleHitsSector({x:0,y:0}, right, 100, Math.PI/3, {x:115,y:0}, 22)).toBe(true);
     expect(circleHitsSector({x:0,y:0}, right, 100, Math.PI/3, {x:125,y:0}, 22)).toBe(false);
@@ -93,6 +125,13 @@ describe("pure swordsman", () => {
     const e = duel(220);
     const cmd = createAIController("normal").think({ self: e.player, foe: e.enemy, mobs: [], camps: [], projectiles: [], walls: [], coreActive: false, corePos: e.corePos, buy: () => false }, 0.01);
     expect(cmd.move.x).toBeGreaterThan(0);
+  });
+  test("live AI closes in and fights the player with a sword", () => {
+    const e = duel(220);
+    for (let t = 0; t < 8; t += 0.02) e.update(0.02, { move: { x: 0, y: 0 }, aim: right, cast: null });
+    expect(e.player.hp).toBeLessThan(300);
+    expect(e.enemy.stats.damageDealt).toBeGreaterThan(0);
+    expect(e.projectiles).toHaveLength(0);
   });
   test("new match removes pending cleaves and resets cooldowns", () => {
     const e = duel();
