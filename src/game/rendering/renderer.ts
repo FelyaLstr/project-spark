@@ -3,6 +3,8 @@ import { GAME_CONFIG } from "../config/gameConfig";
 import type { GameEngine } from "../combat/GameEngine";
 import type { Fighter, Mob } from "../core/types";
 import { drawDirectionalSprite, drawStoneFloor } from "./arenaArt";
+import { drawWallShadows, drawRaisedWall, drawGroundLighting, drawAtmosphere, drawCoreRelic } from "./scenery";
+import { drawImpactSparks, drawSwordSweep, drawRushEmbers } from "./combatVisuals";
 
 const C = GAME_CONFIG;
 
@@ -33,25 +35,38 @@ export function render(
   ctx.translate(-cam.x, -cam.y);
 
   drawFloor(ctx, engine.time);
+  drawGroundLighting(ctx, engine);
+  drawWallShadows(ctx);
   drawCamps(ctx, engine);
   drawCore(ctx, engine);
-  drawWalls(ctx);
   drawEffectsUnder(ctx, engine);
   drawAimIndicator(ctx, engine);
-  // Ground anchors determine overlap; only the presentation order changes.
-  const units = [engine.enemy, engine.player, ...engine.mobs.filter((m) => m.alive)];
-  units.sort((a, b) => a.pos.y - b.pos.y);
-  for (const unit of units) {
-    if ("team" in unit) {
-      drawFighter(ctx, unit, unit.team === "A" ? "#38bdf8" : "#fb7185", "#15121b");
-    } else {
-      drawMob(ctx, unit, engine.time);
-    }
+  // All raised objects share their ground-anchor depth. Camera and collision stay unchanged.
+  const layers: { depth: number; draw: () => void }[] = C.arena.walls.map((wall) => ({
+    depth: wall.y + wall.h,
+    draw: () => drawRaisedWall(ctx, wall, engine.player.pos),
+  }));
+  layers.push({ depth: engine.corePos.y, draw: () => drawCoreRelic(ctx, engine) });
+  for (const unit of [engine.enemy, engine.player, ...engine.mobs.filter((m) => m.alive)]) {
+    layers.push({ depth: unit.pos.y, draw: () => {
+      if ("team" in unit) {
+        drawFighter(ctx, unit, unit.team === "A" ? "#38bdf8" : "#fb7185", "#15121b");
+        drawRushEmbers(ctx, unit, engine.time);
+      } else drawMob(ctx, unit, engine.time);
+    } });
   }
+  layers.sort((a, b) => a.depth - b.depth);
+  for (const layer of layers) layer.draw();
 
   drawProjectiles(ctx, engine);
   drawEffectsOver(ctx, engine);
+  drawAtmosphere(ctx, engine.time);
   drawSafeZone(ctx, engine);
+  // Health information is never hidden behind scenery.
+  for (const f of [engine.player, engine.enemy]) if (f.alive) {
+    healthBar(ctx, f.pos.x, f.pos.y - f.radius * 4.8 * 0.86, 60, f.hp / f.maxHp, f.team === "A" ? "#38bdf8" : "#fb7185");
+  }
+  for (const m of engine.mobs) if (m.alive) healthBar(ctx, m.pos.x, m.pos.y - m.radius - 14, m.kind === "guardian" ? 90 : 36, m.hp / m.maxHp, m.kind === "guardian" ? "#f59e0b" : "#a3e635");
 
   ctx.restore();
 
@@ -323,49 +338,6 @@ function drawCamps(ctx: CanvasRenderingContext2D, engine: GameEngine) {
 
 }
 
-function drawWalls(ctx: CanvasRenderingContext2D) {
-  // Purely cosmetic: identical rect geometry, richer shading. Collision untouched.
-  for (const w of C.arena.walls) {
-    ctx.save();
-    // grounded shadow
-    ctx.fillStyle = "rgba(0,0,0,0.45)";
-    ctx.fillRect(w.x + 4, w.y + 6, w.w, w.h);
-
-    const g = ctx.createLinearGradient(w.x, w.y, w.x, w.y + w.h);
-    g.addColorStop(0, "#51483b");
-    g.addColorStop(0.35, "#302c29");
-    g.addColorStop(1, "#18161b");
-    ctx.fillStyle = g;
-    ctx.fillRect(w.x, w.y, w.w, w.h);
-
-    // Masonry joints and a bevel remain inside the exact collision footprint.
-    ctx.strokeStyle = "rgba(5,4,7,0.6)";
-    ctx.lineWidth = 2;
-    for (let x = w.x + 36; x < w.x + w.w; x += 36) {
-      ctx.beginPath();
-      ctx.moveTo(x, w.y + 4);
-      ctx.lineTo(x, w.y + w.h - 4);
-      ctx.stroke();
-    }
-
-    // engraved inner line
-    ctx.strokeStyle = "rgba(139,92,246,0.25)";
-    ctx.lineWidth = 1;
-    ctx.strokeRect(w.x + 6, w.y + 6, Math.max(0, w.w - 12), Math.max(0, w.h - 12));
-
-    // neon crest
-    ctx.fillStyle = "rgba(181,151,102,0.32)";
-    ctx.fillRect(w.x, w.y, w.w, 4);
-    ctx.shadowColor = "rgba(139,92,246,0.35)";
-    ctx.shadowBlur = 8;
-    ctx.strokeStyle = "rgba(167,132,77,0.65)";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(w.x, w.y, w.w, w.h);
-    ctx.restore();
-  }
-}
-
-
 function drawCore(ctx: CanvasRenderingContext2D, engine: GameEngine) {
   const p = engine.corePos;
   const r = C.arena.coreRadius;
@@ -385,7 +357,7 @@ function drawCore(ctx: CanvasRenderingContext2D, engine: GameEngine) {
     ctx.font = "bold 20px ui-sans-serif, system-ui";
     ctx.textAlign = "center";
     ctx.fillStyle = "rgba(148,163,184,0.55)";
-    ctx.fillText("CORE IDLE", p.x, p.y + 6);
+    ctx.fillText("CORE IDLE", p.x, p.y + r + 26);
   }
 
   const prog = Math.max(engine.core.progressA, engine.core.progressB) / C.core.captureSeconds;
@@ -404,7 +376,7 @@ function drawCore(ctx: CanvasRenderingContext2D, engine: GameEngine) {
     ctx.font = "bold 18px ui-sans-serif, system-ui";
     ctx.textAlign = "center";
     ctx.fillStyle = "rgba(251,191,36,0.85)";
-    ctx.fillText("CONTESTED", p.x, p.y + 6);
+    ctx.fillText("CONTESTED", p.x, p.y + r + 26);
   }
 }
 
@@ -721,7 +693,7 @@ function drawFighter(ctx: CanvasRenderingContext2D, f: Fighter, color: string, d
   ctx.stroke();
   ctx.restore();
 
-  healthBar(ctx, f.pos.x, f.pos.y - (sprite ? size * 0.86 : f.radius + 18), 60, f.hp / f.maxHp, color);
+
 }
 
 
@@ -884,7 +856,7 @@ function drawMob(ctx: CanvasRenderingContext2D, m: Mob, time: number) {
     ctx.restore();
   }
 
-  healthBar(ctx, m.pos.x, m.pos.y - m.radius - 14, guardian ? 90 : 36, m.hp / m.maxHp, guardian ? "#f59e0b" : "#a3e635");
+
 }
 
 
@@ -953,22 +925,28 @@ function drawEffectsUnder(ctx: CanvasRenderingContext2D, engine: GameEngine) {
     const t = e.life / e.maxLife;
     if (e.kind === "dash-trail") {
       const c = e.color ?? "#38bdf8";
-      const r = (e.radius ?? 20) * (0.4 + t * 0.6);
-      const g = ctx.createRadialGradient(e.pos.x, e.pos.y, 0, e.pos.x, e.pos.y, r);
-      g.addColorStop(0, `${c}88`);
-      g.addColorStop(1, `${c}00`);
-      ctx.globalAlpha = t * 0.8;
-      ctx.fillStyle = g;
+      const f = c === "#38bdf8" ? engine.player : engine.enemy;
+      ctx.save();
+      ctx.translate(e.pos.x, e.pos.y);
+      ctx.rotate(Math.atan2(f.vel.y, f.vel.x));
+      ctx.globalAlpha = t * 0.35;
+      ctx.globalCompositeOperation = "lighter";
+      const wake = ctx.createLinearGradient(-35, 0, 12, 0);
+      wake.addColorStop(0, `${c}00`);
+      wake.addColorStop(1, `${c}aa`);
+      ctx.fillStyle = wake;
       ctx.beginPath();
-      ctx.arc(e.pos.x, e.pos.y, r, 0, Math.PI * 2);
+      ctx.ellipse(-8, 0, 32 * t + 8, 9 * t + 2, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.globalAlpha = t * 0.5;
-      ctx.strokeStyle = c;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(e.pos.x, e.pos.y, r * 0.7, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.globalAlpha = 1;
+      ctx.strokeStyle = "#dfd9c8";
+      ctx.lineWidth = 1;
+      for (const offset of [-9, 9]) {
+        ctx.beginPath();
+        ctx.moveTo(-30, offset);
+        ctx.lineTo(8, offset * 0.5);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
     if (e.kind === "telegraph-swing" && e.dir) {
       const a = Math.atan2(e.dir.y, e.dir.x), arc = e.arc ?? C.abilities.q.arc;
@@ -1046,33 +1024,19 @@ function drawEffectsOver(ctx: CanvasRenderingContext2D, engine: GameEngine) {
       ctx.globalAlpha = 1;
       ctx.restore();
     }
-    if (e.kind === "slash" && e.dir) {
-      const a = Math.atan2(e.dir.y, e.dir.x), arc = e.arc ?? C.vanguard.attackArc;
-      const reach = e.radius ?? C.vanguard.attackRange;
-      const sweep = a - arc + (1 - t) * arc * 2;
+    if (e.kind === "slash" && e.dir) drawSwordSweep(ctx, e);
+    if (e.kind === "hit" || e.kind === "impact-ring") drawImpactSparks(ctx, e);
+    if (e.kind === "core-ring") {
       ctx.save();
-      ctx.translate(e.pos.x, e.pos.y);
-      ctx.globalAlpha = Math.min(1, t * 2);
-      ctx.shadowColor = e.color ?? "#e4cf9b";
-      ctx.shadowBlur = 10;
-      ctx.beginPath();
-      ctx.arc(0, 0, reach * 0.85, Math.max(a - arc, sweep - 0.7), sweep);
-      ctx.strokeStyle = e.color ?? "#e4cf9b";
-      ctx.lineWidth = 8 * t + 2;
-      ctx.stroke();
-      // A solid steel blade follows the sweep; no traveling orb or projectile.
-      ctx.rotate(sweep);
-      ctx.beginPath();
-      ctx.moveTo(22, -3);
-      ctx.lineTo(reach, 0);
-      ctx.lineTo(reach * 0.72, 6);
-      ctx.lineTo(22, 3);
-      ctx.closePath();
-      ctx.fillStyle = "#e6e1d5";
-      ctx.fill();
-      ctx.strokeStyle = "#8c7753";
-      ctx.lineWidth = 1;
-      ctx.stroke();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.globalAlpha = t * 0.5;
+      ctx.strokeStyle = e.color ?? "#b997e6";
+      for (let i = 0; i < 3; i++) {
+        ctx.lineWidth = 1 + t * (4 - i);
+        ctx.beginPath();
+        ctx.ellipse(e.pos.x, e.pos.y - i * 12 * (1 - t), (e.radius ?? 60) * (1.5 - t) + i * 8, (e.radius ?? 60) * (1.5 - t) * 0.6, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
       ctx.restore();
     }
     if (e.kind === "hit" || e.kind === "core-ring") {
