@@ -5,6 +5,7 @@ import type { Fighter, Mob } from "../core/types";
 import { drawDirectionalSprite, drawStoneFloor } from "./arenaArt";
 import { drawWallShadows, drawRaisedWall, drawGroundLighting, drawAtmosphere, drawCoreRelic } from "./scenery";
 import { drawImpactSparks, drawSwordSweep, drawRushEmbers } from "./combatVisuals";
+import { sampleMotion, fighterPose, crawlerPose } from "./characterAnimation";
 
 const C = GAME_CONFIG;
 
@@ -50,7 +51,7 @@ export function render(
   for (const unit of [engine.enemy, engine.player, ...engine.mobs.filter((m) => m.alive)]) {
     layers.push({ depth: unit.pos.y, draw: () => {
       if ("team" in unit) {
-        drawFighter(ctx, unit, unit.team === "A" ? "#38bdf8" : "#fb7185", "#15121b");
+        drawFighter(ctx, unit, unit.team === "A" ? "#38bdf8" : "#fb7185", "#15121b", engine);
         drawRushEmbers(ctx, unit, engine.time);
       } else drawMob(ctx, unit, engine.time);
     } });
@@ -477,9 +478,9 @@ function healthBar(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
 }
 
 
-function drawFighter(ctx: CanvasRenderingContext2D, f: Fighter, color: string, dark: string) {
+function drawFighter(ctx: CanvasRenderingContext2D, f: Fighter, color: string, dark: string, engine: GameEngine) {
   if (!f.alive) return;
-  const now = Date.now();
+  const now = engine.time * 1000;
   ctx.save();
   ctx.translate(f.pos.x, f.pos.y);
 
@@ -559,13 +560,16 @@ function drawFighter(ctx: CanvasRenderingContext2D, f: Fighter, color: string, d
   ctx.restore();
 
   // Keep the ground anchor at the combat position; bodies project above it.
-  const moving = Math.hypot(f.vel.x, f.vel.y) > 20;
-  const stride = moving ? Math.sin(now / 85) * 1.5 : 0;
+  const motion = sampleMotion(f, engine.time);
+  const pose = fighterPose(f, engine.effects, engine.time, motion.phase, motion.moving);
   const size = f.radius * 4.8;
-  const sprite = drawDirectionalSprite(ctx, "vanguard", f.facing, -size / 2, -size * 0.84 + stride, size, f.hitFlash > 0);
+  const sprite = drawDirectionalSprite(ctx, "vanguard", f.facing, -size / 2, -size * 0.84, size, f.hitFlash > 0, pose);
   if (!sprite) {
   ctx.save();
+  ctx.translate(Math.cos(f.facing) * pose.lean * size, pose.bob * size);
+  ctx.scale(1, pose.squash);
   ctx.rotate(f.facing + Math.PI / 2); // local space: character faces "up" (-Y)
+  ctx.rotate(pose.twist);
   const R = f.radius;
   const flash = f.hitFlash > 0;
 
@@ -587,7 +591,7 @@ function drawFighter(ctx: CanvasRenderingContext2D, f: Fighter, color: string, d
   // curved blade — the facing tell (extends forward-right)
   ctx.save();
   ctx.translate(R * 0.72, -R * 0.25);
-  ctx.rotate(-0.35);
+  ctx.rotate(-0.35 + pose.twist * 5);
   ctx.beginPath();
   ctx.moveTo(0, R * 0.35);
   ctx.quadraticCurveTo(R * 0.5, -R * 0.9, R * 0.28, -R * 2.05);
@@ -699,6 +703,8 @@ function drawFighter(ctx: CanvasRenderingContext2D, f: Fighter, color: string, d
 
 
 function drawMob(ctx: CanvasRenderingContext2D, m: Mob, time: number) {
+  const motion = sampleMotion(m, time);
+  const pose = crawlerPose(m, time, motion.phase, motion.moving);
   const guardian = m.kind === "guardian";
   const hostile = m.state === "CHASE" || m.state === "ATTACK" || m.state === "AGGRO";
   const accent = guardian ? "#f59e0b" : hostile ? "#facc15" : "#a3e635";
@@ -715,7 +721,7 @@ function drawMob(ctx: CanvasRenderingContext2D, m: Mob, time: number) {
   ctx.fill();
   ctx.restore();
 
-  ctx.translate(0, guardian ? bob : bob * 0.35);
+  ctx.translate(0, guardian ? bob : 0);
 
   if (guardian) {
     // corrupted aura (guardian keeps its imposing presence)
@@ -758,11 +764,13 @@ function drawMob(ctx: CanvasRenderingContext2D, m: Mob, time: number) {
     // CRAWLER: low, primitive stone-shelled creature — never reads as a player
     const R = m.radius;
     const flash = m.hitFlash > 0;
-    const skitter = Math.sin(time * (hostile ? 13 : 5) + m.pos.x * 0.05);
-    const heading = Math.atan2(m.pos.y - m.home.y, m.pos.x - m.home.x);
+    const skitter = pose.stride;
+    const heading = motion.heading;
     const spriteSize = R * 4;
-    const sprite = drawDirectionalSprite(ctx, "crawler", heading, -spriteSize / 2, -spriteSize * 0.55, spriteSize, flash);
+    const sprite = drawDirectionalSprite(ctx, "crawler", heading, -spriteSize / 2, -spriteSize * 0.55, spriteSize, flash, pose);
     if (!sprite) {
+    ctx.translate(Math.cos(heading) * pose.lean * spriteSize, pose.bob * spriteSize);
+    ctx.scale(1, pose.squash);
     ctx.rotate(heading + Math.PI / 2);
 
     // skittering legs
